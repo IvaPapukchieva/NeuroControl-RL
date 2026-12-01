@@ -15,6 +15,8 @@ class SimulationConfig:
     model_class: type = Epileptor
     model_params: dict = field(default_factory=dict)
     noise_seed: int = 42
+    # Sampled voltage forcing in mV, used only by Epileptor-2.
+    chizhov_noise_strength: float = 30.0
 
     # State order: x1, y1, z, x2, y2, g
     initial_state: tuple = (0.0,-5.0,3.0,0.0,0.0,0.0)   
@@ -22,6 +24,18 @@ class SimulationConfig:
     # sqrt(Variance) of additive noise for each state variable in the Epileptor model
     # Order: x1, y1, z, x2, y2, g
     noise_nsig: tuple = (0.0,0.0,0.0,1e-3,1e-3,0.0)
+
+    def __post_init__(self):
+        for name in ('simulation_length', 'step_size', 'sampling_interval'):
+            value = getattr(self, name)
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f'{name} must be finite and positive')
+        for interval in (self.simulation_length, self.sampling_interval):
+            ratio = interval / self.step_size
+            if not np.isclose(ratio, round(ratio), rtol=0, atol=1e-7):
+                raise ValueError('Duration and sampling interval must be multiples of step_size')
+        if not np.isfinite(self.chizhov_noise_strength) or self.chizhov_noise_strength < 0:
+            raise ValueError('chizhov_noise_strength must be finite and nonnegative')
 
     @property
     def fs(self) -> float:
@@ -35,6 +49,8 @@ class SimulationConfig:
                 f"Expected {nvar} initial values, "
                 f"got {len(self.initial_state)}"
             )
+        if not np.isfinite(self.initial_state).all():
+            raise ValueError('Initial state must be finite')
 
         return np.asarray(
             self.initial_state, dtype=float
@@ -47,6 +63,8 @@ class SimulationConfig:
                 f"Expected {nvar} noise values, "
                 f"got {len(self.noise_nsig)}"
             )
+        if not np.isfinite(self.noise_nsig).all() or np.any(np.asarray(self.noise_nsig) < 0):
+            raise ValueError('Noise intensities must be finite and nonnegative')
 
         return np.asarray(
             self.noise_nsig, dtype=float

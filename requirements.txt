@@ -2,3 +2,4 @@ tvb-library
 numpy
 scipy
 matplotlib
+numba

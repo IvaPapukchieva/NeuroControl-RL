@@ -2,3 +2,8 @@ prototype/test/__pycache__/
 __pycache__/
 *.py[cod]
 prototype/test/test_fast_subsys.py
+# Generated artifacts and local environments
+results/
+.venv/
+.pytest_cache/
+*.egg-info/

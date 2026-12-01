@@ -24,8 +24,9 @@ for step in range(steps):
     x2.append(state[3, 0, 0])
 
 # skip the start while the filters settle
-low, high = np.array(low)[20000:], np.array(high)[20000:]
-x1, x2 = np.array(x1)[20000:], np.array(x2)[20000:]
+warmup = min(20000, steps // 10)
+low, high = np.array(low)[warmup:], np.array(high)[warmup:]
+x1, x2 = np.array(x1)[warmup:], np.array(x2)[warmup:]
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4))
 

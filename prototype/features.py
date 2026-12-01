@@ -27,10 +27,6 @@ class ButterFilter:
     def reset(self):
         self.zi = None
 
-    def reset(self):
-        self.y = 0.0
-
-
 def lfp(state):
     """
     The measurement of the state (local state potential)
@@ -38,15 +34,48 @@ def lfp(state):
     """
     
     s = np.ravel(state)
-    return -s[0] + s[3]
+    if s.size == 4:
+        return float(s[2])  # Epileptor-2 population voltage
+    if s.size == 6:
+        return float(-s[0] + s[3])
+    raise ValueError('Expected a single-node four- or six-variable state')
+
+
+class ExponentialPowerSmoother:
+    """Stable correction to Eqs. 7-8: P <- P + alpha * (x_squared - P).
+
+    alpha=1-exp(-dt/tau), so the previous-value coefficient is 1-alpha,
+    NOT 1/alpha as printed. tau is in seconds, dt=1/fs seconds.
+    """
+    def __init__(self, fs=1000.0, time_constant_s=1 / (2 * math.pi * 0.02)):
+        if not math.isfinite(fs) or fs <= 0:
+            raise ValueError('fs must be finite and positive')
+        if not math.isfinite(time_constant_s) or time_constant_s <= 0:
+            raise ValueError('time_constant_s must be finite and positive')
+        self.alpha = -math.expm1(-1 / (fs * time_constant_s))
+        if self.alpha == 0:
+            raise ValueError('Smoothing coefficient underflows; check time units')
+        self.reset()
+
+    def push(self, squared_signal):
+        if not math.isfinite(squared_signal) or squared_signal < 0:
+            raise ValueError('Squared signal must be finite and nonnegative')
+        self.power += self.alpha * (squared_signal - self.power)
+        return self.power
+
+    def reset(self):
+        self.power = 0.0
 
 
 class FeatureExtractor:
-    def __init__(self, fs=1000.0):
+    def __init__(self, fs=1000.0, power_time_constant_s=1 / (2 * math.pi * 0.02)):
         self.lowPass = ButterFilter("lowpass", 0.5, fs)
         self.highPass = ButterFilter("highpass", 0.5, fs)
         self.bandPass = ButterFilter("bandpass", [2.0, 15.0], fs)
-        self.smoother = ButterFilter("lowpass", 0.02, fs)
+        # Default retains the old 0.02-Hz time scale (~7.96 s), now using an
+        # explicit stable EMA. Supply measured ISI seconds to follow Eq. 7's
+        # proposed ISI time scale; no ISI has been calibrated in this project.
+        self.smoother = ExponentialPowerSmoother(fs, power_time_constant_s)
 
         #for agent decisions
         self.last_low = 0.0
@@ -60,7 +89,10 @@ class FeatureExtractor:
         """
         called per every simulation step
         """
-        x = signal
+        values = np.asarray(signal)
+        x = float(values.item()) if values.size == 1 else lfp(values)
+        if not math.isfinite(x):
+            raise ValueError('Signal must be finite')
 
         #state estimate signal parts (low and high freq)
         self.last_low = self.lowPass.push(x)
